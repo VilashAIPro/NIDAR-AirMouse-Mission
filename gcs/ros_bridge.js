@@ -1,39 +1,75 @@
 const WebSocket = require('ws');
+const dgram = require('dgram');
 
-const PORT = 8765;
-const wss = new WebSocket.Server({ port: PORT });
+const WS_PORT = 8765;
+const UDP_PORT = 8766;
+const HOST = '127.0.0.1';
 
-console.log(`NIDAR ROS Bridge running on ws://localhost:${PORT}`);
+const wss = new WebSocket.Server({ host: HOST, port: WS_PORT });
+const udp = dgram.createSocket('udp4');
 
-wss.on('connection', (ws) => {
-    console.log('GCS connected to ROS bridge');
-
-    ws.send(JSON.stringify({
-        phase: 'preflight',
-        bridgeStatus: 'connected',
-        source: 'NIDAR ROS 2'
-    }));
-
-    ws.on('close', () => {
-        console.log('GCS disconnected');
-    });
-});
+let lastPacketTime = 0;
 
 function broadcast(data) {
     const message = JSON.stringify(data);
 
-    wss.clients.forEach((client) => {
+    for (const client of wss.clients) {
         if (client.readyState === WebSocket.OPEN) {
             client.send(message);
         }
-    });
+    }
 }
 
-// Temporary connection test — not real drone telemetry.
-setInterval(() => {
-    broadcast({
-        source: 'NIDAR_BRIDGE_TEST',
-        bridgeStatus: 'online',
-        timestamp: new Date().toISOString()
+wss.on('connection', (ws) => {
+    console.log('GCS dashboard connected to ROS telemetry bridge');
+
+    ws.send(JSON.stringify({
+        source: 'NIDAR_ROS2',
+        bridgeStatus: 'waiting_for_ros_data',
+        mode: 'software_simulation'
+    }));
+
+    ws.on('error', (error) => {
+        console.error('WebSocket client error:', error.message);
     });
-}, 2000);
+});
+
+wss.on('listening', () => {
+    console.log(`NIDAR WebSocket server listening on ws://${HOST}:${WS_PORT}`);
+});
+
+udp.on('message', (message) => {
+    try {
+        const packet = JSON.parse(message.toString());
+
+        if (packet.source !== 'NIDAR_ROS2') {
+            return;
+        }
+
+        lastPacketTime = Date.now();
+        console.log(`ROS UDP packet received: ${message.length} bytes`);
+        broadcast(packet);
+    } catch (error) {
+        console.error('Invalid ROS UDP packet:', error.message);
+    }
+});
+
+udp.on('error', (error) => {
+    console.error('UDP receiver error:', error.message);
+});
+
+udp.bind(UDP_PORT, HOST, () => {
+    console.log(`ROS 2 UDP receiver listening on ${HOST}:${UDP_PORT}`);
+});
+
+setInterval(() => {
+    if (Date.now() - lastPacketTime > 5000) {
+        console.log('Waiting for ROS 2 telemetry...');
+    }
+}, 10000);
+
+process.on('SIGINT', () => {
+    console.log('\nStopping NIDAR telemetry bridge...');
+    udp.close();
+    wss.close(() => process.exit(0));
+});

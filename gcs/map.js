@@ -11,9 +11,15 @@ class OccupancyMapRenderer {
     this.ctx = canvas.getContext('2d');
     this.tooltipEl = tooltipEl;
 
-    // Logical map dimensions (in 0.25m grid cells): 48 x 30 cells
+    // Initial dashboard dimensions; live map metadata replaces these on first map packet.
     this.cols = 48;
     this.rows = 30;
+    this.mapResolution = 0.25;
+    this.obstaclePoints = [];
+    this.localCostmapCells = [];
+    this.plannedPath = [];
+    this.safetyStatus = null;
+    this.plannerStatus = null;
 
     // 3D Camera State (yaw = Z-rotation, pitch = tilt from top-down)
     this.viewPreset = '3d'; // '3d' | 'iso' | '2d'
@@ -40,57 +46,28 @@ class OccupancyMapRenderer {
     this.hoverCell = null;
     this.animTime = 0;
 
-    // Full architectural ground-truth floorplan used by simulated LiDAR
-    // 0 = void/outside, 1 = explored/open, 2 = unexplored, 3 = obstacle wall
-    this.targetGrid = this._buildFloorplanGrid();
-    this.totalWalkableCells = this._countWalkableCells();
-    this.grid = this._createInitialGrid();
+    // Empty occupancy grid until live SLAM data arrives from telemetry
+    // 0 = void/outside, 1 = explored/open, 2 = unexplored, 3 = obstacle wall, 4 = frontier
+    this.grid = this._createEmptyGrid();
+    this.hasMapData = false;
 
-    // Planned indoor exploration route (in grid coordinates)
-    this.fullRoute = [
-      { x: 3.2, y: 10.7 },
-      { x: 6.5, y: 10.7 },
-      { x: 10.5, y: 10.2 },
-      { x: 12.5, y: 8.8 },
-      { x: 13.8, y: 12.5 },
-      { x: 18.0, y: 12.8 },
-      { x: 21.2, y: 11.4 },
-      { x: 24.4, y: 8.5 },
-      { x: 23.2, y: 12.2 },
-      { x: 28.5, y: 13.5 },
-      { x: 31.0, y: 14.5 },
-      { x: 27.0, y: 16.5 },
-      { x: 21.0, y: 18.0 },
-      { x: 11.2, y: 21.3 },
-      { x: 25.5, y: 19.3 },
-      { x: 38.8, y: 18.0 },
-    ];
-
-    this.mapNodes = [
-      { id: 1, x: 12.5, y: 8.8, foundAt: 0.18 },
-      { id: 2, x: 18.2, y: 12.6, foundAt: 0.34 },
-      { id: 3, x: 24.4, y: 8.2, foundAt: 0.50 },
-      { id: 4, x: 31.0, y: 14.5, foundAt: 0.73 },
-      { id: 5, x: 11.1, y: 21.3, foundAt: 0.93 },
-      { id: 6, x: 25.5, y: 19.3, foundAt: 0.96 },
-    ];
+    this.survivorNodes = [];
+    this.entryPoint = null;
+    this.exitPoint = null;
 
     this.connected = false;
     this.missionPhase = 'disconnected';
     this.armed = false;
-    this.flightProgress = 0;
-    this.lastScannedProgress = -1;
     this.discoveredSurvivorIds = new Set();
     this.exitFound = false;
 
-    this.trajectory = [{ x: 3.2, y: 10.7, z: 0.1 }];
-    this.drone = {
-      x: 3.2,
-      y: 10.7,
-      z: 0.1,
-      altitudeM: 0,
-      headingRad: 0,
-    };
+    this.trajectory = [];
+    this.obstaclePoints = [];
+    this.localCostmapCells = [];
+    this.plannedPath = [];
+    this.safetyStatus = null;
+    this.plannerStatus = null;
+    this.drone = null;
 
     this._bindEvents();
     this._resizeObserver = new ResizeObserver(() => this.resize());
@@ -100,225 +77,167 @@ class OccupancyMapRenderer {
     this.resize();
   }
 
-  _buildFloorplanGrid() {
-    const g = Array.from({ length: this.rows }, () => Array(this.cols).fill(0));
-    const fillRect = (x1, y1, x2, y2, val) => {
-      for (let y = Math.max(0, y1); y <= Math.min(this.rows - 1, y2); y++) {
-        for (let x = Math.max(0, x1); x <= Math.min(this.cols - 1, x2); x++) {
-          g[y][x] = val;
-        }
-      }
-    };
-
-    fillRect(4, 3, 39, 25, 2);
-    fillRect(4, 21, 7, 25, 0);
-    fillRect(31, 3, 39, 13, 0);
-    fillRect(36, 22, 39, 25, 0);
-
-    fillRect(3, 9, 9, 12, 1);
-    fillRect(8, 4, 15, 11, 1);
-    fillRect(10, 5, 14, 7, 2);
-    fillRect(12, 9, 16, 23, 1);
-    fillRect(5, 13, 8, 19, 1);
-    fillRect(10, 20, 21, 24, 1);
-    fillRect(15, 14, 22, 20, 1);
-    fillRect(16, 11, 22, 13, 2);
-    fillRect(16, 5, 21, 8, 1);
-    fillRect(21, 4, 27, 13, 1);
-    fillRect(22, 7, 24, 9, 2);
-    fillRect(26, 11, 33, 19, 1);
-    fillRect(28, 14, 31, 17, 2);
-    fillRect(24, 17, 27, 22, 1);
-    fillRect(32, 16, 38, 20, 1);
-    fillRect(38, 17, 42, 19, 1);
-
-    const wallSegments = [
-      [4, 3, 30, 3], [4, 3, 4, 8], [4, 13, 4, 20], [8, 25, 35, 25],
-      [30, 3, 30, 13], [31, 14, 35, 14], [35, 14, 35, 16], [35, 20, 35, 24],
-      [8, 4, 8, 9], [10, 4, 15, 4], [15, 4, 15, 10],
-      [11, 12, 11, 18], [13, 13, 13, 17], [16, 10, 21, 10],
-      [21, 5, 21, 8], [26, 5, 26, 11], [27, 11, 30, 11],
-      [21, 15, 21, 20], [23, 17, 27, 17], [24, 21, 29, 21],
-      [29, 14, 32, 14], [32, 19, 36, 19],
-      [14, 23, 21, 23], [7, 19, 10, 19],
-    ];
-    for (const [x1, y1, x2, y2] of wallSegments) {
-      fillRect(x1, y1, x2, y2, 3);
-    }
-    return g;
-  }
-
-  _countWalkableCells() {
-    let count = 0;
-    for (let r = 0; r < this.rows; r++) {
-      for (let c = 0; c < this.cols; c++) {
-        if (this.targetGrid[r][c] === 1) count++;
-      }
-    }
-    return Math.max(1, count);
-  }
-
-  _createInitialGrid() {
-    return Array.from({ length: this.rows }, (_, r) =>
-      Array.from({ length: this.cols }, (_, c) => (this.targetGrid[r][c] === 0 ? 0 : 2))
-    );
+  _createEmptyGrid() {
+    return Array.from({ length: this.rows }, () => Array(this.cols).fill(0));
   }
 
   resetMission(connected = false) {
     this.connected = connected;
     this.missionPhase = connected ? 'preflight' : 'disconnected';
     this.armed = false;
-    this.flightProgress = 0;
-    this.lastScannedProgress = -1;
+    this.hasMapData = false;
     this.discoveredSurvivorIds.clear();
     this.exitFound = false;
-    this.grid = this._createInitialGrid();
-    this.trajectory = [{ x: 3.2, y: 10.7, z: 0.1 }];
-    this.drone = { x: 3.2, y: 10.7, z: 0.1, altitudeM: 0, headingRad: 0 };
+    this.survivorNodes = [];
+    this.entryPoint = null;
+    this.exitPoint = null;
+    this.grid = this._createEmptyGrid();
+    this.trajectory = [];
+    this.obstaclePoints = [];
+    this.localCostmapCells = [];
+    this.plannedPath = [];
+    this.safetyStatus = null;
+    this.plannerStatus = null;
+    this.drone = null;
     this.render();
   }
 
-  setMissionState({ connected, phase, armed, progress, discoveredIds, exitFound, dronePose, altitude }) {
+  setMissionState({
+    connected,
+    phase,
+    armed,
+    discoveredIds,
+    exitFound,
+    dronePose,
+    altitude,
+    grid,
+    cells,
+    trajectory,
+    survivors,
+    entry,
+    exit,
+    mapResolution,
+    obstacles,
+    localCostmap,
+    plannedPath,
+    safetyStatus,
+    plannerStatus,
+  }) {
     if (typeof connected === 'boolean') this.connected = connected;
-    this.missionPhase = phase;
-    this.armed = armed;
-    this.exitFound = Boolean(exitFound);
-    this.discoveredSurvivorIds = new Set(discoveredIds || []);
+    if (typeof mapResolution === 'number' && mapResolution > 0) this.mapResolution = mapResolution;
+    if (Array.isArray(obstacles)) {
+      this.obstaclePoints = obstacles.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+    }
+    if (Array.isArray(localCostmap)) {
+      this.localCostmapCells = localCostmap.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+    }
+    if (Array.isArray(plannedPath)) {
+      this.plannedPath = plannedPath.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+    }
+    if (safetyStatus === null) this.safetyStatus = null;
+    else if (safetyStatus && typeof safetyStatus === 'object') this.safetyStatus = safetyStatus;
+    if (plannerStatus === null) this.plannerStatus = null;
+    else if (plannerStatus && typeof plannerStatus === 'object') this.plannerStatus = plannerStatus;
+    if (typeof phase === 'string') this.missionPhase = phase;
+    if (typeof armed === 'boolean') this.armed = armed;
+    if (typeof exitFound === 'boolean') this.exitFound = exitFound;
+    if (Array.isArray(discoveredIds)) {
+      this.discoveredSurvivorIds = new Set(discoveredIds);
+    }
 
-    const altM = typeof altitude === 'number' ? altitude : this.drone.altitudeM;
-    this.drone.altitudeM = altM;
-    // Keep drone flying inside the cutaway walls (wall height = 2.6; 2.45m -> ~1.15 units)
+    if (Array.isArray(grid) && grid.length > 0 && Array.isArray(grid[0])) {
+      this.rows = grid.length;
+      this.cols = grid[0].length;
+      this.grid = grid.map((row) => row.slice());
+      this.hasMapData = true;
+    }
+
+    if (Array.isArray(cells)) {
+      for (const cell of cells) {
+        if (
+          cell &&
+          Number.isInteger(cell.x) &&
+          Number.isInteger(cell.y) &&
+          cell.y >= 0 &&
+          cell.y < this.rows &&
+          cell.x >= 0 &&
+          cell.x < this.cols &&
+          typeof cell.val === 'number'
+        ) {
+          this.grid[cell.y][cell.x] = cell.val;
+          this.hasMapData = true;
+        }
+      }
+    }
+
+    if (entry && typeof entry.x === 'number' && typeof entry.y === 'number') {
+      this.entryPoint = { x: entry.x, y: entry.y };
+    }
+    if (exit && typeof exit.x === 'number' && typeof exit.y === 'number') {
+      this.exitPoint = { x: exit.x, y: exit.y };
+    }
+
+    if (Array.isArray(survivors)) {
+      this.survivorNodes = survivors
+        .filter((s) => s && s.found && typeof s.x === 'number' && typeof s.y === 'number')
+        .map((s) => ({ id: s.id, x: s.x, y: s.y }));
+    }
+
+    const altM = typeof altitude === 'number' ? altitude : (this.drone ? this.drone.altitudeM : 0);
     const zUnits = 0.12 + altM * 0.42;
 
+    if (Array.isArray(trajectory)) {
+      this.trajectory = trajectory
+        .filter((p) => p && typeof p.x === 'number' && typeof p.y === 'number')
+        .map((p) => ({ x: p.x, y: p.y, z: typeof p.z === 'number' ? p.z : zUnits }));
+    }
+
     if (dronePose && typeof dronePose.x === 'number' && typeof dronePose.y === 'number') {
-      this.drone.x = dronePose.x;
-      this.drone.y = dronePose.y;
+      const headingRad = typeof dronePose.headingRad === 'number'
+        ? dronePose.headingRad
+        : (this.drone ? this.drone.headingRad : 0);
+      this.drone = {
+        x: dronePose.x,
+        y: dronePose.y,
+        z: zUnits,
+        altitudeM: altM,
+        headingRad,
+      };
+      if (!Array.isArray(trajectory)) {
+        this.trajectory.push({ x: dronePose.x, y: dronePose.y, z: zUnits });
+        if (this.trajectory.length > 300) this.trajectory.shift();
+      }
+    } else if (this.drone && typeof altitude === 'number') {
+      this.drone.altitudeM = altM;
       this.drone.z = zUnits;
-      if (typeof dronePose.headingRad === 'number') this.drone.headingRad = dronePose.headingRad;
-      this.trajectory.push({ x: dronePose.x, y: dronePose.y, z: zUnits });
-      if (this.trajectory.length > 300) this.trajectory.shift();
-      this._revealAround(dronePose.x, dronePose.y, 4.3);
-      this._refreshFrontiers();
-      this.render();
-      return;
     }
 
-    const clamped = Math.max(0, Math.min(1, progress || 0));
-    if (clamped < this.flightProgress) {
-      this.grid = this._createInitialGrid();
-      this.lastScannedProgress = -1;
-    }
-    this.flightProgress = clamped;
-
-    this._updatePoseFromProgress(clamped, zUnits);
-    this._scanAlongProgress(clamped);
     this.render();
-  }
-
-  _sampleRoute(t) {
-    const pts = this.fullRoute;
-    if (t <= 0) return { x: pts[0].x, y: pts[0].y, angle: 0 };
-    if (t >= 1) {
-      const last = pts[pts.length - 1];
-      const prev = pts[pts.length - 2];
-      return { x: last.x, y: last.y, angle: Math.atan2(last.y - prev.y, last.x - prev.x) };
-    }
-    const scaled = t * (pts.length - 1);
-    const idx = Math.floor(scaled);
-    const frac = scaled - idx;
-    const p0 = pts[idx];
-    const p1 = pts[idx + 1];
-    return {
-      x: p0.x + (p1.x - p0.x) * frac,
-      y: p0.y + (p1.y - p0.y) * frac,
-      angle: Math.atan2(p1.y - p0.y, p1.x - p0.x),
-    };
-  }
-
-  _updatePoseFromProgress(t, zUnits) {
-    const sample = this._sampleRoute(t);
-    this.drone.x = sample.x;
-    this.drone.y = sample.y;
-    this.drone.z = zUnits;
-    this.drone.headingRad = sample.angle;
-
-    const pts = [];
-    const steps = Math.max(1, Math.floor(t * 52));
-    for (let i = 0; i <= steps; i++) {
-      const frac = (i / Math.max(1, steps)) * t;
-      const p = this._sampleRoute(frac);
-      const pz = frac < 0.06 ? 0.12 + (frac / 0.06) * 1.03 : 1.15;
-      pts.push({ x: p.x, y: p.y, z: Math.min(zUnits, pz) });
-    }
-    this.trajectory = pts;
-  }
-
-  _scanAlongProgress(t) {
-    if (t <= 0.005) return;
-    const startT = Math.max(0, this.lastScannedProgress);
-    for (let p = startT; p <= t; p += 0.015) {
-      const pos = this._sampleRoute(p);
-      this._revealAround(pos.x, pos.y, 4.3);
-    }
-    const endPos = this._sampleRoute(t);
-    this._revealAround(endPos.x, endPos.y, 4.3);
-    this.lastScannedProgress = t;
-    this._refreshFrontiers();
-  }
-
-  _revealAround(cx, cy, radius) {
-    const r2 = radius * radius;
-    const minY = Math.max(0, Math.floor(cy - radius));
-    const maxY = Math.min(this.rows - 1, Math.ceil(cy + radius));
-    const minX = Math.max(0, Math.floor(cx - radius));
-    const maxX = Math.min(this.cols - 1, Math.ceil(cx + radius));
-
-    for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        const dx = x - cx;
-        const dy = y - cy;
-        if (dx * dx + dy * dy <= r2) {
-          const truth = this.targetGrid[y][x];
-          if (truth === 1 || truth === 3) {
-            this.grid[y][x] = truth;
-          }
-        }
-      }
-    }
-  }
-
-  _refreshFrontiers() {
-    for (let y = 1; y < this.rows - 1; y++) {
-      for (let x = 1; x < this.cols - 1; x++) {
-        if (this.grid[y][x] === 4) this.grid[y][x] = 2;
-      }
-    }
-    for (let y = 1; y < this.rows - 1; y++) {
-      for (let x = 1; x < this.cols - 1; x++) {
-        if (this.grid[y][x] === 2 && this.targetGrid[y][x] === 1) {
-          const touches =
-            this.grid[y - 1][x] === 1 ||
-            this.grid[y + 1][x] === 1 ||
-            this.grid[y][x - 1] === 1 ||
-            this.grid[y][x + 1] === 1;
-          if (touches) this.grid[y][x] = 4;
-        }
-      }
-    }
   }
 
   getStats() {
     let explored = 0;
+    let knownCells = 0;
     let frontiers = 0;
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
-        if (this.grid[r][c] === 1) explored++;
-        else if (this.grid[r][c] === 4) frontiers++;
+        const v = this.grid[r][c];
+        if (v === 1) {
+          explored++;
+          knownCells++;
+        } else if (v === 2) {
+          knownCells++;
+        } else if (v === 4) {
+          frontiers++;
+          knownCells++;
+        }
       }
     }
-    const exploredPct = Math.min(100, (explored / this.totalWalkableCells) * 100);
-    const headingDeg = ((Math.round((this.drone.headingRad * 180) / Math.PI) + 90) % 360 + 360) % 360;
-    return { exploredPct, frontierCount: frontiers, headingDeg };
+    const exploredPct = knownCells > 0 ? Math.min(100, (explored / knownCells) * 100) : 0;
+    const headingDeg = this.drone
+      ? ((Math.round((this.drone.headingRad * 180) / Math.PI) + 90) % 360 + 360) % 360
+      : null;
+    return { exploredPct, frontierCount: frontiers, headingDeg, hasMapData: this.hasMapData };
   }
 
   resize() {
@@ -483,7 +402,7 @@ class OccupancyMapRenderer {
         this.hoverCell = { gx, gy, val: this.grid[gy][gx] };
         const names = ['Outside', 'Explored', 'Unexplored', '3D Obstacle Wall', 'Next Path (Frontier)'];
         if (this.tooltipEl) {
-          this.tooltipEl.textContent = `3D CELL (${gx}, ${gy}) • ${(gx * 0.25).toFixed(2)}m, ${(gy * 0.25).toFixed(2)}m • ${names[this.grid[gy][gx]]}`;
+          this.tooltipEl.textContent = `3D CELL (${gx}, ${gy}) • ${(gx * this.mapResolution).toFixed(2)}m, ${(gy * this.mapResolution).toFixed(2)}m • ${names[this.grid[gy][gx]]}`;
         }
       } else {
         this.hoverCell = null;
@@ -610,16 +529,6 @@ class OccupancyMapRenderer {
       ctx.stroke();
     }
 
-    // Building outer footprint wireframe on floor
-    const f0 = this._project(4, 3, 0);
-    const f1 = this._project(39, 3, 0);
-    const f2 = this._project(39, 25, 0);
-    const f3 = this._project(4, 25, 0);
-    ctx.save();
-    ctx.setLineDash([5, 4]);
-    this._drawPoly(ctx, [f0, f1, f2, f3], null, 'rgba(100, 116, 139, 0.45)', 1);
-    ctx.restore();
-
     // 2. Floor Tiles (val === 1 explored, val === 4 frontier, flat base of val === 2)
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
@@ -731,10 +640,9 @@ class OccupancyMapRenderer {
       }
     }
 
-    // 3D Survivor Beacons
-    if (this.connected && this.layers.labels) {
-      for (const node of this.mapNodes) {
-        if (!this.discoveredSurvivorIds.has(node.id)) continue;
+    // 3D Survivor Beacons (only from live telemetry)
+    if (this.connected && this.layers.labels && this.survivorNodes.length > 0) {
+      for (const node of this.survivorNodes) {
         const center = this._project(node.x, node.y, 1.1);
         drawables.push({
           depth: center.depth,
@@ -743,8 +651,68 @@ class OccupancyMapRenderer {
       }
     }
 
-    // 3D Drone (depth-sorted at its true indoor position below wall height)
-    if (this.connected) {
+    // Live obstacle returns are already transformed into dashboard grid coordinates.
+    if (this.connected && this.obstaclePoints.length) {
+      for (const point of this.obstaclePoints) {
+        const marker = this._project(point.x, point.y, 0.16);
+        drawables.push({
+          depth: marker.depth,
+          draw: () => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(marker.x, marker.y, Math.max(2.5, marker.scale * 0.16), 0, Math.PI * 2);
+            ctx.fillStyle = '#fb923c';
+            ctx.shadowColor = 'rgba(251,146,60,0.8)';
+            ctx.shadowBlur = 7;
+            ctx.fill();
+            ctx.restore();
+          },
+        });
+      }
+    }
+
+    // Inflated local costmap cells: orange for occupied, amber for clearance buffer.
+    if (this.connected && this.localCostmapCells.length) {
+      for (const cell of this.localCostmapCells) {
+        const marker = this._project(cell.x, cell.y, 0.10);
+        drawables.push({
+          depth: marker.depth,
+          draw: () => {
+            ctx.save();
+            ctx.fillStyle = cell.cost >= 100 ? 'rgba(239,68,68,0.82)' : 'rgba(251,191,36,0.48)';
+            const side = Math.max(2, marker.scale * 0.10);
+            ctx.fillRect(marker.x - side/2, marker.y - side/2, side, side);
+            ctx.restore();
+          },
+        });
+      }
+    }
+
+    if (this.connected && this.plannedPath.length > 1) {
+      const pathPoints = this.plannedPath;
+      for (let i = 0; i < pathPoints.length - 1; i++) {
+        const a = pathPoints[i], b = pathPoints[i + 1];
+        const pa = this._project(a.x, a.y, 0.24);
+        const pb = this._project(b.x, b.y, 0.24);
+        drawables.push({
+          depth: (pa.depth + pb.depth) * 0.5,
+          draw: () => {
+            ctx.save();
+            ctx.strokeStyle = this.safetyStatus && this.safetyStatus.valid === false ? '#ef4444' : '#22d3ee';
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([5, 3]);
+            ctx.beginPath();
+            ctx.moveTo(pa.x, pa.y);
+            ctx.lineTo(pb.x, pb.y);
+            ctx.stroke();
+            ctx.restore();
+          },
+        });
+      }
+    }
+
+    // 3D Drone (depth-sorted at its true indoor position when live pose is present)
+    if (this.connected && this.drone) {
       const dProj = this._project(this.drone.x, this.drone.y, this.drone.z);
       drawables.push({
         depth: dProj.depth,
@@ -757,40 +725,46 @@ class OccupancyMapRenderer {
 
     // Subtle 3D Axis / Compass indicator in bottom-right
     this._drawCompassGizmo(ctx);
+    this._drawNavigationStatus(ctx);
+  }
+
+  _drawNavigationStatus(ctx) {
+    const safety = this.safetyStatus && this.safetyStatus.valid === true ? 'SAFE' :
+      (this.safetyStatus && this.safetyStatus.valid === false ? 'HOLD' : 'SAFETY UNKNOWN');
+    const planner = this.plannerStatus && this.plannerStatus.planner ? this.plannerStatus.planner : 'PLANNER --';
+    const width = Math.min(220, this.width - 20);
+    ctx.save();
+    ctx.fillStyle = 'rgba(8, 13, 22, 0.82)';
+    ctx.fillRect(this.width - width - 12, 12, width, 42);
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = safety === 'SAFE' ? '#4ade80' : (safety === 'HOLD' ? '#f87171' : '#fbbf24');
+    ctx.fillText(`PATH SAFETY: ${safety}`, this.width - width, 28);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillText(`PLANNER: ${planner}`, this.width - width, 44);
+    ctx.restore();
   }
 
   _drawEntryExit(ctx) {
-    const ePos = this._project(2.3, 10.7, 0.2);
-    ctx.save();
-    ctx.fillStyle = '#4ade80';
-    ctx.font = '700 11px "Rajdhani", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('ENTRY', ePos.x, ePos.y - 10);
-    const ea = this._project(1.8, 10.7, 0.05);
-    const eb = this._project(3.6, 10.7, 0.05);
-    ctx.strokeStyle = '#4ade80';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(ea.x, ea.y);
-    ctx.lineTo(eb.x, eb.y);
-    ctx.stroke();
-    ctx.restore();
+    if (this.entryPoint) {
+      const ePos = this._project(this.entryPoint.x, this.entryPoint.y, 0.2);
+      ctx.save();
+      ctx.fillStyle = '#4ade80';
+      ctx.font = '700 11px "Rajdhani", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ENTRY', ePos.x, ePos.y - 10);
+      ctx.restore();
+    }
 
-    const xPos = this._project(40.2, 18.0, 0.2);
-    ctx.save();
-    ctx.fillStyle = this.exitFound ? '#4ade80' : '#64748b';
-    ctx.font = '700 11px "Rajdhani", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(this.exitFound ? 'EXIT (FOUND)' : 'EXIT', xPos.x, xPos.y - 10);
-    const xa = this._project(39.0, 18.0, 0.05);
-    const xb = this._project(41.2, 18.0, 0.05);
-    ctx.strokeStyle = this.exitFound ? '#4ade80' : '#64748b';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(xa.x, xa.y);
-    ctx.lineTo(xb.x, xb.y);
-    ctx.stroke();
-    ctx.restore();
+    if (this.exitPoint) {
+      const xPos = this._project(this.exitPoint.x, this.exitPoint.y, 0.2);
+      ctx.save();
+      ctx.fillStyle = this.exitFound ? '#4ade80' : '#64748b';
+      ctx.font = '700 11px "Rajdhani", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.exitFound ? 'EXIT (FOUND)' : 'EXIT', xPos.x, xPos.y - 10);
+      ctx.restore();
+    }
   }
 
   _draw3DTrajectorySegment(ctx, a, b) {

@@ -15,7 +15,7 @@ setup(
     zip_safe=True,
     maintainer='vilash',
     maintainer_email='vilash@todo.todo',
-    description='TODO: Package description',
+    description='Virtual YDLIDAR X2 simulator for NIDAR AirMouse.',
     license='TODO: License declaration',
     extras_require={
         'test': [
@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'virtual_x2_simulator = nidar_lidar.virtual_x2_simulator:main',
         ],
     },
 )

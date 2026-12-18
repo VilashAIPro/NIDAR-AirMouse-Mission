@@ -1,3 +1,4 @@
+from glob import glob
 from setuptools import find_packages, setup
 
 package_name = 'nidar_navigation'
@@ -10,12 +11,13 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/launch', glob('launch/*.py')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='vilash',
     maintainer_email='vilash@todo.todo',
-    description='TODO: Package description',
+    description='LiDAR obstacle detection, local costmaps, safe avoidance and adaptive grid navigation.',
     license='TODO: License declaration',
     extras_require={
         'test': [
@@ -24,6 +26,11 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'obstacle_detector = nidar_navigation.ros_nodes:obstacle_detector_main',
+            'local_costmap = nidar_navigation.ros_nodes:local_costmap_main',
+            'obstacle_avoidance = nidar_navigation.ros_nodes:avoidance_main',
+            'adaptive_navigation = nidar_navigation.ros_nodes:navigation_main',
+            'safety_validator = nidar_navigation.ros_nodes:safety_validator_main',
         ],
     },
 )

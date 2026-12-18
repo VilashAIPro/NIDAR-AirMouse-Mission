@@ -499,27 +499,27 @@
               <div class="map-stats-strip">
                 <div class="map-stat">
                   <span class="map-stat-label">MAP STATUS</span>
-                  <span class="map-stat-value" id="statMapStatus">STANDBY</span>
+                  <span class="map-stat-value" id="statMapStatus">OFFLINE</span>
                 </div>
                 <div class="map-stat">
                   <span class="map-stat-label">EXPLORED AREA</span>
-                  <span class="map-stat-value mono" id="statExploredArea">0.0%</span>
+                  <span class="map-stat-value mono" id="statExploredArea">--%</span>
                 </div>
                 <div class="map-stat has-tip" data-tip="Number of unexplored openings currently queued for autonomous exploration.">
                   <span class="map-stat-label">OPEN PATHS</span>
-                  <span class="map-stat-value mono" id="statFrontiers">0</span>
+                  <span class="map-stat-value mono" id="statFrontiers">--</span>
                 </div>
                 <div class="map-stat">
                   <span class="map-stat-label">SURVIVORS FOUND</span>
-                  <span class="map-stat-value amber mono" id="statSurvivorsFound">0/6</span>
+                  <span class="map-stat-value mono" id="statSurvivorsFound">0</span>
                 </div>
                 <div class="map-stat">
                   <span class="map-stat-label">EXIT FOUND</span>
-                  <span class="map-stat-value" id="statExitFound">NO</span>
+                  <span class="map-stat-value" id="statExitFound">--</span>
                 </div>
                 <div class="map-stat">
                   <span class="map-stat-label">EST. TIME LEFT</span>
-                  <span class="map-stat-value mono" id="statTimeLeft">00:15:00</span>
+                  <span class="map-stat-value mono" id="statTimeLeft">--:--:--</span>
                 </div>
               </div>
             </section>
@@ -531,6 +531,13 @@
                 <div class="panel-header">
                   <span class="panel-title">LIVE CAMERA FEEDS</span>
                   <div class="panel-actions">
+                    <button class="btn-phone-cam" id="btnPhoneCam" title="Connect Phone IP Camera to Front RGB-D Feed">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="7" y="2" width="10" height="20" rx="2" />
+                        <line x1="12" y1="18" x2="12.01" y2="18" />
+                      </svg>
+                      <span id="btnPhoneCamText">PHONE CAM</span>
+                    </button>
                     <button class="panel-icon-btn active" id="btnCamGrid" title="Show All 3 Cameras">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="3" y="3" width="7" height="7" />
@@ -570,35 +577,6 @@
                       <canvas class="sim-cam-canvas" data-sim-cam="thermal"></canvas>
                       <span class="cam-label"><i class="cam-rec-dot"></i>THERMAL (HEAT)</span>
                     </div>
-                  </div>
-                </div>
-              </section>
-
-              <!-- LIVE PERSON DETECTION: ROS 2 + YOLO11 -->
-              <section class="panel">
-                <div class="panel-header">
-                  <span class="panel-title">LIVE PERSON DETECTION</span>
-                  <span id="personDetectionStatus">WAITING FOR ROS</span>
-                </div>
-                <div class="survivor-body" style="padding:16px;">
-                  <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:16px;">
-                    <div>
-                      <div class="kv-k">PERSONS IN CURRENT FRAME</div>
-                      <div class="kv-v" id="livePersonCount">--</div>
-                    </div>
-                    <div>
-                      <div class="kv-k">TRACKED IDS</div>
-                      <div class="kv-v" id="liveTrackCount">--</div>
-                    </div>
-                    <div>
-                      <div class="kv-k">LAST UPDATE</div>
-                      <div class="kv-v" id="liveDetectionTime">--</div>
-                    </div>
-                  </div>
-                  <div class="kv-k" style="margin-bottom:8px;">CURRENT DETECTIONS</div>
-                  <div id="liveDetectionList">Waiting for live YOLO11 data...</div>
-                  <div class="kv-k" style="margin-top:12px;">
-                    Source: ROS 2 / YOLO11 / ByteTrack
                   </div>
                 </div>
               </section>
@@ -700,7 +678,16 @@
           <div class="subview-container">
             <div class="panel-header panel" style="flex-direction: row; padding: 10px 14px;">
               <span class="panel-title">LIVE MULTI-SENSOR OPTICAL &amp; THERMAL FEEDS</span>
-              <button class="btn-secondary" data-back-dashboard="true">BACK TO DASHBOARD</button>
+              <div class="panel-actions">
+                <button class="btn-phone-cam" id="btnPhoneCamView" title="Connect Phone IP Camera to Front Stereo RGB-D">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="7" y="2" width="10" height="20" rx="2" />
+                    <line x1="12" y1="18" x2="12.01" y2="18" />
+                  </svg>
+                  <span id="btnPhoneCamViewText">CONNECT FRONT PHONE CAM</span>
+                </button>
+                <button class="btn-secondary" data-back-dashboard="true">BACK TO DASHBOARD</button>
+              </div>
             </div>
             <div class="subview-grid-3">
               <section class="panel">
@@ -787,26 +774,26 @@
                 <div class="guide-steps-grid">
                   <div class="guide-card">
                     <div class="guide-step-num">STEP 1</div>
-                    <div class="guide-step-title">Run Pre-Flight Check</div>
-                    <p>Click <strong>RUN PRE-FLIGHT CHECK</strong> in the top control bar. All 8 hardware modules (motors, battery, LiDAR, cameras, compute) are verified automatically.</p>
+                    <div class="guide-step-title">Connect Telemetry Bridge</div>
+                    <p>Click <strong>CONNECT DRONE</strong> and enter your companion computer or ROS2/MAVLink WebSocket endpoint (default <code>ws://localhost:8765</code>).</p>
                   </div>
                   <div class="guide-card">
                     <div class="guide-step-num">STEP 2</div>
-                    <div class="guide-step-title">Start Autonomous Mission</div>
-                    <p>Click <strong>START MISSION</strong> to arm motors, take off to 2.45m, and enter the building. Watch the 2D room map build live as the drone flies.</p>
+                    <div class="guide-step-title">Monitor Live 3D SLAM &amp; Feeds</div>
+                    <p>Incoming telemetry packets stream drone pose, occupancy grid cells, hardware diagnostics, onboard compute metrics, and live camera frames.</p>
                   </div>
                   <div class="guide-card">
                     <div class="guide-step-num">STEP 3</div>
-                    <div class="guide-step-title">Monitor Survivors &amp; Return</div>
-                    <p>Click any survivor row to highlight them on the map. Use <strong>RETURN TO EXIT</strong> or <strong>LAND DRONE</strong> at any time, or <strong>EMERGENCY STOP</strong> if needed.</p>
+                    <div class="guide-step-title">Track Survivors &amp; Return</div>
+                    <p>Click any confirmed survivor row to highlight its marker on the 3D map. Use <strong>RETURN TO EXIT</strong>, <strong>LAND DRONE</strong>, or <strong>EMERGENCY STOP</strong> as needed.</p>
                   </div>
                 </div>
                 <div class="kv-grid" style="margin-top: 14px;">
                   <div class="kv-box"><div class="kv-k">COMPETITION</div><div class="kv-v">NIDAR 2026-27</div></div>
                   <div class="kv-box"><div class="kv-k">MISSION DESIGNATION</div><div class="kv-v">MISSION 2 : AIRMOUSE</div></div>
                   <div class="kv-box"><div class="kv-k">TEAM IDENTIFIER</div><div class="kv-v">NIDAR_AIRMOUSE_TEAM_01</div></div>
-                  <div class="kv-box"><div class="kv-k">MAP RESOLUTION</div><div class="kv-v">0.25 m / square (2D SLAM)</div></div>
-                  <div class="kv-box"><div class="kv-k">SURVIVOR TARGETS</div><div class="kv-v">6 Simulated Human Signatures</div></div>
+                  <div class="kv-box"><div class="kv-k">MAP RESOLUTION</div><div class="kv-v">0.25 m / square (3D SLAM)</div></div>
+                  <div class="kv-box"><div class="kv-k">DATA SOURCE</div><div class="kv-v">Live WebSocket JSON Stream</div></div>
                   <div class="kv-box"><div class="kv-k">TERM GLOSSARY</div><div class="kv-v">AGL = Floor Height • RSSI = Signal</div></div>
                 </div>
               </div>
@@ -824,8 +811,8 @@
               <div class="subview-card-body">
                 <div class="setting-row">
                   <div>
-                    <div style="font-weight: 600;">Telemetry WebSocket Endpoint (Optional Hardware Link)</div>
-                    <div style="font-size: 11px; color: var(--text-secondary);">Connect a live MAVLink / ROS2 JSON bridge, or use the built-in Live Simulator</div>
+                    <div style="font-weight: 600;">Telemetry WebSocket Endpoint</div>
+                    <div style="font-size: 11px; color: var(--text-secondary);">Connect to a live MAVLink / ROS2 JSON telemetry bridge</div>
                   </div>
                   <div style="display:flex; gap:8px; align-items:center;">
                     <input id="wsUrlInput" type="text" value="ws://localhost:8765" class="ws-input" aria-label="WebSocket URL" />
@@ -834,21 +821,19 @@
                 </div>
                 <div class="setting-row">
                   <div>
-                    <div style="font-weight: 600;">Live Telemetry Simulation</div>
-                    <div style="font-size: 11px; color: var(--text-secondary);">Stream simulated RSSI, CPU/RAM, battery drain, and mission timer updates</div>
+                    <div style="font-weight: 600;">Front Stereo RGB-D — Phone IP Camera</div>
+                    <div style="font-size: 11px; color: var(--text-secondary);">Stream a phone camera via IP Webcam (<code>:8080/video</code>), DroidCam (<code>:4747/video</code>), or snapshot URL (optional login supported)</div>
                   </div>
-                  <div class="toggle-switch on" id="toggleLiveSim"></div>
+                  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+                    <input id="phoneCamUrlInput" type="text" placeholder="e.g. 10.10.11.81:8080/video" class="ws-input" aria-label="Phone Camera IP or URL" />
+                    <input id="phoneCamUserInput" type="text" placeholder="Username (optional)" class="ws-input" style="width:135px;" aria-label="Phone Camera Username" />
+                    <input id="phoneCamPassInput" type="password" placeholder="Password (optional)" class="ws-input" style="width:135px;" aria-label="Phone Camera Password" />
+                    <button class="btn-mc-secondary" id="btnSettingsPhoneCam">CONNECT CAM</button>
+                  </div>
                 </div>
                 <div class="setting-row">
                   <div>
-                    <div style="font-weight: 600;">Auto-Append Mission Logs</div>
-                    <div style="font-size: 11px; color: var(--text-secondary);">Log periodic SLAM frontier &amp; heartbeat events to the live console</div>
-                  </div>
-                  <div class="toggle-switch on" id="toggleAutoLogs"></div>
-                </div>
-                <div class="setting-row">
-                  <div>
-                    <div style="font-weight: 600;">2D Map Grid &amp; Frontier Overlay</div>
+                    <div style="font-weight: 600;">3D Map Grid &amp; Frontier Overlay</div>
                     <div style="font-size: 11px; color: var(--text-secondary);">Display 0.25 m/cell coordinates and yellow exploration frontier edges</div>
                   </div>
                   <div class="toggle-switch on" id="toggleMapOverlay"></div>
@@ -872,7 +857,7 @@
           <span class="gcs-dot offline" id="gcsDot"></span>
           <span class="gcs-text offline" id="gcsStatusText">DISCONNECTED</span>
         </div>
-        <span class="mono" id="footerClock">10:30:00 AM</span>
+        <span class="mono" id="footerClock">--:--:--</span>
       </div>
     </footer>
   </div>
